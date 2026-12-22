@@ -78,6 +78,14 @@ test('XLSX con HHEE Aseo usa los resultados de las fórmulas en G y H',async()=>
 });
 
 const vacationHeader={...aseoHeader,cells:{...aseoHeader.cells,8:c('Vacaciones'),9:c('Total')}};
+test('distingue vacaciones por fecha de jornadas adicionales pagadas',()=>{
+ const only=summary(report([aseoRow({4:7,5:0,6:1,7:'',8:7,9:0})],'2026-10',vacationHeader));
+ assert.equal(only.issues.length,0);assert.equal(only.vacation,1);assert.equal(only.sheetExtraDays,0);
+ const mixed=summary(report([aseoRow({4:25,5:0,6:7,7:6,8:'7-8-9-10-11-14-15',9:27678})],'2026-10',vacationHeader));
+ assert.equal(mixed.issues.length,0);assert.equal(mixed.sheetExtraDays,1);assert.equal(mixed.sheetExtraHours,6);assert.equal(mixed.sheetExtraPay,27678);
+ const missing=summary(report([aseoRow({4:7,5:0,6:1,7:'',8:8,9:0})],'2026-10',vacationHeader));
+ assert.match(missing.issues[0].message,/Cantidad Horas/);
+});
 test('la columna Vacaciones desplaza el importe a I y las vacaciones sin HHEE no generan pagos adicionales',()=>{
  const data=aseoRow({4:1,5:0,6:1,7:'',8:'1',9:0});const s=summary(report([data],'2026-10',vacationHeader));assert.equal(s.issues.length,0);assert.equal(s.worked,0);assert.equal(s.vacation,1);assert.equal(s.sheetExtraDays,0);assert.equal(s.sheetExtraHours,0);assert.equal(s.sheetExtraPay,0);assert.equal(s.events.find(e=>e.kind==='sheetExtras').cell,'A3:I3');
  const paid=summary(report([aseoRow({4:1,5:0,6:1,7:8,8:4,9:36903.533})],'2026-10',vacationHeader));assert.equal(paid.sheetExtraPay,36904);assert.equal(paid.sheetExtraDays,1);assert.equal(paid.sheetExtraHours,8);

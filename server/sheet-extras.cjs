@@ -58,12 +58,19 @@ function parse(sheets,period,resolve){
     if(/^\d{1,2}(?:-\d{1,2})+$/.test(visible||'')&&visible.split('-').length===count)dayValue=visible;
    }
    const list=dates(dayValue,period),end=new Date(Number(period.slice(0,4)),Number(period.slice(5,7)),0).getDate();
-   if(!Number.isInteger(vacation)||vacation<0||vacation>end)throw Error('Indica una cantidad válida de vacaciones pagadas.');
-   const vacationOnly=vacation>0&&vacation===list.length&&!(hours>0)&&pay===0&&aseoDays===0;
+   const vacationText=vacationColumn?String(value(vacationColumn)??'').trim():'';
+   const listedVacations=/^\d{1,2}(?:\s*[-,;]\s*\d{1,2})+$/.test(vacationText)?dates(vacationText,period):null;
+   if(!listedVacations&&(!Number.isInteger(vacation)||vacation<0||vacation>end))throw Error('Indica una cantidad válida de vacaciones pagadas.');
+   // H puede repetir la fecha de D en lugar de indicar una cantidad.
+   const sameDates=listedVacations?listedVacations.length===list.length&&list.every(d=>listedVacations.includes(d)):
+    vacation>0&&(vacation===list.length||(list.length===1&&Number(list[0].slice(-2))===vacation));
+   const vacationOnly=sameDates&&!(hours>0)&&pay===0&&aseoDays===0;
    if(!vacationOnly)for(const date of list)record.observedDays.add(date);
    if(!Number.isInteger(aseoDays)||aseoDays<0||aseoDays>new Date(Number(period.slice(0,4)),Number(period.slice(5,7)),0).getDate())throw Error('Indica una cantidad entera de días en HHEE Aseo dentro del mes.');
    record.observedAseoDays+=aseoDays;
-   if(count!==null&&(!Number.isInteger(count)||count<0||count!==list.length))throw Error('La cantidad total de días no coincide con los días indicados.');
+   // Algunas fórmulas de F cuentan las vacaciones de H. Los extras se cuentan desde D.
+   const countsVacations=listedVacations&&count===listedVacations.length&&list.length>0&&hours>0;
+   if(count!==null&&count!==list.length&&!countsVacations)throw Error('La cantidad total de días no coincide con los días indicados.');
    if(hours!==null&&(!Number.isFinite(hours)||hours<0))throw Error('Indica una cantidad de horas válida.');
    if(pay===null||!Number.isFinite(pay)||pay<0)throw Error('Completa el importe Total de horas extras.');
    if(!vacationOnly&&(list.length||aseoDays)&&!(hours>0))throw Error('Completa Cantidad Horas para los días indicados y HHEE Aseo.');
