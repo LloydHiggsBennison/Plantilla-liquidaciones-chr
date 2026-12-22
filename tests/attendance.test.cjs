@@ -5,6 +5,10 @@ const c=(value,color='FFFFFF',ref='A3')=>({value,color,ref});
 const turn=(day,cells,observation='')=>({index:day+2,cells:{2:c('2026-10-'+String(day).padStart(2,'0')),...cells,11:c(observation)}});
 const run=(rows,other=[])=>analyze([{name:'Turnos',rows},...other],'2026-10',workers);
 const person=(r,name)=>r.summaries.find(x=>x.name===name);
+test('ASEO con fechas en B, puestos desplazados y observación en K',()=>{
+ const r=run([],[{name:'ASEO',rows:[{index:2,cells:{7:c('S.CUELLO'),9:c('G.PONCE'),10:c('L.RETAMALES')}},{index:3,cells:{2:c('2026-10-05'),7:c('ABC'),9:c('DEF','FF0000'),10:c('ABC'),11:c('S.CUELLO POR G.PONCE')}}]}]);
+ assert.equal(r.coverage.ASEO,1);assert.equal(person(r,'Sergio Cuello').worked,1);assert.equal(person(r,'Gloria Ponce').absent,1);assert.equal(person(r,'Sergio Cuello').replacementDays,1);
+});
 test('fechas mensuales, colores y nombres repetidos cuentan fechas únicas',()=>{
  const r=run([turn(3,{5:c('J.CORTÉS'),6:c('J.CORTÉS'),7:c('V.DÍAZ','FFFF00'),8:c('V.DÍAZ','FFFF00')}),{index:40,cells:{2:c('2026-11-01'),5:c('J.CORTÉS')}}]);
  assert.equal(person(r,'Jose Cortes').worked,1);assert.equal(person(r,'Victor Diaz').worked,1);assert.equal(excelDate(46296),'2026-10-01');assert.equal(colorKind('FFFCE5CD'),'vacation');assert.equal(colorKind('FF00FF00'),'unknown');

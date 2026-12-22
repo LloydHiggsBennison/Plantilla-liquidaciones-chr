@@ -70,9 +70,11 @@ function analyze(sheets,period,workers){
  function record(w,kind,source){const extra=sheetExtras.records.get(w.id);if(extra&&!extra.issues.length&&extra.vacationDates.has(source.date))kind='vacation';const key=w.id+'|'+source.date;const old=days.get(key);if(old&&old.kind!==kind){if(kind==='worked')return;if(old.kind!=='worked'){issue('Estados incompatibles para la misma fecha.',source,[w.id]);return;}}if(!old||kind!=='worked')days.set(key,{worker:w.id,kind,...source});}
  const special=new Set(['Angel Villegas','Luis San Martin','Eduardo de la Prida'].map(n=>byName(n)?.id).filter(Boolean));
  for(const sheet of sheets){const name=norm(sheet.name);if(!['TURNOS','NOCHEROS','ASEO'].includes(name))continue;const header=sheet.rows.find(r=>r.index===2)?.cells||{};
-  for(const row of sheet.rows){if(row.index<3)continue;const date=excelDate(row.cells[name==='ASEO'?1:2]?.value);if(!date||!date.startsWith(period+'-'))continue;
-   (sourceDates[sheet.name]??=new Set()).add(date);const observation=String(row.cells[name==='TURNOS'?11:name==='NOCHEROS'?7:10]?.value||'');
-   const source={sheet:sheet.name,date,row:row.index};const cols=name==='ASEO'?[3,4,5,6,7,8,9]:name==='NOCHEROS'?[4,5]:[5,6,7,8,9,10];const absent=[];
+  // ASEO admite una columna inicial adicional. Desplazar también los puestos y las observaciones.
+  const shift=name==='ASEO'&&sheet.rows.some(r=>r.index>=3&&excelDate(r.cells[2]?.value)?.startsWith(period+'-'))?1:0;
+  for(const row of sheet.rows){if(row.index<3)continue;const date=excelDate(row.cells[name==='ASEO'?1+shift:2]?.value);if(!date||!date.startsWith(period+'-'))continue;
+   (sourceDates[sheet.name]??=new Set()).add(date);const observation=String(row.cells[name==='TURNOS'?11:name==='NOCHEROS'?7:10+shift]?.value||'');
+   const source={sheet:sheet.name,date,row:row.index};const cols=name==='ASEO'?[3,4,5,6,7,8,9].map(col=>col+shift):name==='NOCHEROS'?[4,5]:[5,6,7,8,9,10];const absent=[];
    for(const col of cols){const cell=row.cells[col];if(!cell)continue;const value=String(cell.value||'').trim();if(!value)continue;
     // Former employee: keep historical source cells, but do not import this column.
     if(['L RETAMALES','RETAMALES'].includes(norm(name==='ASEO'?header[col]?.value:value)))continue;
