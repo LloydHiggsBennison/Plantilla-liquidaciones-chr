@@ -4,7 +4,8 @@
   periods:{
    '2026-09':{uf:41057.20,utm:71721,afpCapUF:90,afcCapUF:135.2},
    '2026-10':{uf:41247.63,utm:72151,afpCapUF:90,afcCapUF:135.2},
-   '2026-11':{uf:41439.89,utm:72440,afpCapUF:90,afcCapUF:135.2}
+   '2026-11':{uf:41439.89,utm:72440,afpCapUF:90,afcCapUF:135.2},
+   '2026-12':{uf:41678.50,utm:72802,afpCapUF:90,afcCapUF:135.2}
   },
   honorarios:{'provider-demo':{amountType:'gross',receiverWithholds:false}},
   honorariosRetentionByYear:{2026:0.1525},

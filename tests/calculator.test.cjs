@@ -40,7 +40,11 @@ test('se usan los tramos oficiales del período, sin copiar el impuesto anterior
 test('se aplican topes AFP/salud de 90 UF y cesantía de 135,2 UF',()=>{const r=calc({advance:0},{...monthly,base:8000000,allowances:[]});assert.equal(r.afp,418375);assert.equal(r.health,259860);assert.equal(r.afc,33460);});
 test('honorarios sin retención: el PPM propio no reduce la transferencia',()=>{const w={...monthly,id:'provider-demo',employmentType:'honorarios',salaryBasis:'day',dailyRate:40000,base:null,allowances:[]},rules={...config,honorarios:{[w.id]:{amountType:'gross',receiverWithholds:false}}};const r=calc({worked:5,advance:10000},w,null,rules);assert.equal(r.gross,200000);assert.equal(r.selfPpm,30500);assert.equal(r.transfer,190000);assert.equal(r.afp,0);assert.equal(r.health,0);assert.equal(r.afc,0);});
 test('honorarios con retención distinguen impuesto retenido del PPM del prestador',()=>{const w={...monthly,id:'provider-demo',employmentType:'honorarios',salaryBasis:'day',dailyRate:40000,base:null,allowances:[]},rules={...config,honorarios:{[w.id]:{amountType:'gross',receiverWithholds:true}}};const r=calc({worked:5,advance:10000},w,null,rules);assert.equal(r.withholding,30500);assert.equal(r.selfPpm,0);assert.equal(r.transfer,159500);});
-test('un período sin parámetros nunca recibe tasas de otro mes',()=>{const r=calc({period:'2026-12'});assert.equal(r.ready,false);assert.equal(r.transfer,null);assert(r.pending.some(x=>x.includes('2026-12')));});
+test('diciembre calcula el líquido con anticipo y el tramo exento del SII',()=>{
+ const r=calc({period:'2026-12',advance:50000});assert.equal(r.ready,true);assert.equal(r.transfer,r.preAdvanceNet-50000);
+ assert.equal(monthlyTax(982827,config.periods['2026-12'].utm),0);assert.equal(monthlyTax(983827,config.periods['2026-12'].utm),40);
+});
+test('un período sin parámetros nunca recibe tasas de otro mes',()=>{const r=calc({period:'2027-01'});assert.equal(r.ready,false);assert.equal(r.transfer,null);assert(r.pending.some(x=>x.includes('2027-01')));});
 
 test('noviembre tiene parámetros propios y muestra AFP, salud, APV y transferencia conciliada',()=>{
  const r=calc({period:'2026-11',worked:20,advance:0},monthly,{...pension,apv:10000,apvRegime:'B'});assert.equal(config.periods['2026-11'].uf,41439.89);assert.equal(config.periods['2026-11'].utm,72440);assert(r.ready);assert.equal(r.afp,111573);assert.equal(r.health,69300);assert.equal(r.afc,5940);assert.equal(r.apv,10000);assert.equal(r.transfer,r.gross-r.totalDeductions);
