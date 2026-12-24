@@ -38,6 +38,21 @@ test('no inventa asistencia al faltar registros ni altera una referencia habitua
  const reference=await sync.preview(report({scheduleReference:'Horario habitual'}),service,admin,'excel',env);assert.equal(reference.rows[0].state,'reference');assert.equal(reference.rows[0].nextAmount,reference.rows[0].currentAmount);
  const unchanged=await sync.preview(report({worked:20,absent:0}),service,admin,'excel',env);assert.equal(unchanged.rows[0].state,'unchanged');
 }));
+test('Anticipos actualiza solo el mes indicado, reemplaza y permite cero sin duplicar descuentos',async()=>fixture(async service=>{
+ const {analyze}=require('../server/attendance.cjs');
+ const sheet=(amount,total=amount)=>({name:'Anticipos',rows:[['Octubre 2026'],['Persona de prueba',amount],['Total',total]].map(([name,value],i)=>({index:i+1,cells:{1:{value:name},2:{value}}}))});
+ const read=(s,period='2026-10')=>analyze([s],period,[worker]).summaries[0];
+ assert.equal(read(sheet(50000),'2026-11').advance,undefined);
+ assert.equal(read(sheet(50000,40000)).advance,undefined);
+ for(const amount of [50000,0]){
+  const source=report();source.summaries=[read(sheet(amount))];
+  const p=await sync.preview(source,service,admin,'google',env);
+  assert.equal(p.rows[0].state,'changed');assert.equal(p.rows[0].nextAmount-p.rows[0].currentAmount,p.rows[0].changes.find(c=>c.field==='advance').before-amount);
+  await sync.apply({token:p.token,workers:['demo']},service,admin,env);
+  const saved=await service.store.get('demo_2026-10');assert.equal(saved.data.advance,amount);assert.equal(saved.data.worked,20);
+  assert.equal((await sync.preview(source,service,admin,'google',env)).rows[0].state,'reference');
+ }
+}));
 
 test('la actualización guarda el recargo ASEO, conserva anticipos y no lo repite al releer',async()=>fixture(async service=>{
  const source=report({worked:20,absent:0,aseoExtraDays:2});const p=await sync.preview(source,service,admin,'google',env);assert.equal(p.rows[0].input.aseoExtraDays,2);assert.equal(p.rows[0].changes[0].field,'aseoExtraDays');

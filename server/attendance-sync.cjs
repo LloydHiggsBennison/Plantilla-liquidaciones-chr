@@ -17,7 +17,8 @@ async function preview(report,service,identity,source='excel',env=process.env,no
   const row={...summary,changes:[],currentRevision:old?.revision||0,currentAmount:old?.snapshot?.result?.ready?old.snapshot.result.transfer:null,nextAmount:null,state:'blocked',message:''};
   if(old?.status==='transferred'){row.state='transferred';row.nextAmount=row.currentAmount;row.message='Transferencia registrada: el borrador está bloqueado.';return row;}
   if(!w||summary.issues.length||!summary.events.length){row.message=summary.issues.length?'Revisa las observaciones de esta persona.':'Sin registros suficientes del período.';return row;}
-  const input={worker:w.id,period:report.period,advance:old?.data?.advance??0};for(const field of fields)input[field]=Number(summary[field]||0);
+  const input={worker:w.id,period:report.period,advance:summary.advance??old?.data?.advance??0};for(const field of fields)input[field]=Number(summary[field]||0);
+  if(!old&&summary.events.every(e=>e.kind==='advance')){row.message='Falta asistencia para crear el borrador.';return row;}
   if(!summary.sheetExtrasActive&&old?.data?.sheetExtrasActive){
    if(summary.sheetAseoControlled){row.message='Registra al trabajador y su mes en Horas Extras Trabajadores para confirmar sus adicionales.';return row;}
    for(const key of ['sheetExtrasActive','sheetExtraDays','sheetExtraAseoDays','sheetExtraHours','sheetExtraPay'])input[key]=Number(old.data[key]||0);
@@ -25,14 +26,18 @@ async function preview(report,service,identity,source='excel',env=process.env,no
   }
   if(old&&(summary.scheduleReference||!summary.events.some(e=>['worked','absent','vacation','medicalDays'].includes(e.kind)&&!e.credit))){
    for(const key of ['worked','absent','vacation','medicalDays'])input[key]=Number(old.data[key]||0);
-   if(!summary.sheetExtrasActive){row.state='reference';row.message='Horario o asistencia de referencia. Se conservan las novedades guardadas.';row.nextAmount=row.currentAmount;return row;}
+   if(!summary.sheetExtrasActive){
+    if(summary.advance==null||input.advance===old.data.advance){row.state='reference';row.message='Horario o asistencia de referencia. Se conservan las novedades guardadas.';row.nextAmount=row.currentAmount;return row;}
+    for(const field of fields)input[field]=Number(old.data[field]||0);
+   }
   }
   for(const key of ['sheetExtrasActive','sheetExtraDays','sheetExtraAseoDays','sheetExtraHours','sheetExtraPay'])row[key]=input[key];
   const result=service.payroll.Payroll.calculate(input,w);row.input=input;row.nextAmount=result.ready?result.transfer:null;row.pending=result.pending||[];
   if(result.errors.length){row.message=result.errors.join(' ');return row;}
   row.changes=fields.filter(field=>!old||Number(old.data[field]||0)!==input[field]).map(field=>({field,label:labels[field],before:old?Number(old.data[field]||0):null,after:input[field]}));
+  if(summary.advance!=null&&(!old||old.data.advance!==input.advance))row.changes.push({field:'advance',label:'Anticipo',before:old?.data?.advance??null,after:input.advance});
   if(old&&!row.changes.length&&row.nextAmount===row.currentAmount){row.state='unchanged';row.message='La asistencia coincide con el borrador guardado.';return row;}
-  row.state=old?'changed':'new';row.message=old?'Se actualizará el borrador y se recalculará el monto.':'Se creará un borrador nuevo; registra sus anticipos antes de transferir.';
+  row.state=old?'changed':'new';row.message=old?'Se actualizará el borrador y se recalculará el monto.':'Se creará un borrador nuevo.';
   candidates.push({worker:w.id,expectedRevision:row.currentRevision,input,sourceHash:crypto.createHash('sha256').update(JSON.stringify(summary.events)).digest('hex')});return row;
  });
  const token=seal({version:1,previewId,username:identity.username,period:report.period,source,readAt:report.readAt,expiresAt:now+15*60*1000,candidates},env);

@@ -30,7 +30,7 @@ function textValue(value){if(value==null)return '';if(typeof value==='object'){i
 async function fromXlsx(buffer){
  if(buffer.length>2*1024*1024)throw Error('La planilla debe pesar menos de 2 MB.');
  const ExcelJS=require('exceljs'),wb=new ExcelJS.Workbook();await wb.xlsx.load(buffer);const sheets=[];
- for(const sheet of wb.worksheets){if(!['TURNOS','NOCHEROS','ASEO','HORAS EXTRAS TRABAJADORES'].includes(norm(sheet.name)))continue;
+ for(const sheet of wb.worksheets){if(!['TURNOS','NOCHEROS','ASEO','HORAS EXTRAS TRABAJADORES','ANTICIPOS'].includes(norm(sheet.name)))continue;
   if(sheet.rowCount>3000||sheet.columnCount>100)throw Error('La planilla supera el tamaño de lectura permitido.');
   const rows=[];sheet.eachRow({includeEmpty:false},(row,index)=>{const cells={};row.eachCell({includeEmpty:true},(cell,col)=>{
    const fill=cell.fill?.fgColor?.argb||'FFFFFF';cells[col]={value:cell.value instanceof Date?cell.value:textValue(cell.value),formattedValue:cell.text,numberFormat:{type:cell.value instanceof Date?'DATE':'',pattern:cell.numFmt||''},color:fill,ref:cell.address,note:typeof cell.note==='string'?cell.note:''};
@@ -49,7 +49,7 @@ async function fromGoogle(env=process.env,fetcher=fetch){
  const metadata=await fetcher(`https://sheets.googleapis.com/v4/spreadsheets/${SOURCE_ID}?fields=sheets(properties(title))`,{headers:{Authorization:'Bearer '+token.access_token},signal:AbortSignal.timeout(15000)});
  if(!metadata.ok)throw Error('No se pudieron consultar las hojas de Google Sheets.');const titles=(await metadata.json()).sheets.map(s=>s.properties.title);
  const query=new URLSearchParams({includeGridData:'true',fields:'sheets(properties(title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue,effectiveFormat(backgroundColor,numberFormat),note))))'});
- for(const name of ['Turnos','Nocheros','ASEO',...titles.filter(t=>norm(t)==='HORAS EXTRAS TRABAJADORES')])query.append('ranges',`'${name.replace(/'/g,"''")}'!A1:K3000`);
+ for(const name of ['Turnos','Nocheros','ASEO',...titles.filter(t=>['HORAS EXTRAS TRABAJADORES','ANTICIPOS'].includes(norm(t)))])query.append('ranges',`'${name.replace(/'/g,"''")}'!A1:${norm(name)==='ANTICIPOS'?'B':'K'}3000`);
  const response=await fetcher(`https://sheets.googleapis.com/v4/spreadsheets/${SOURCE_ID}?${query}`,{headers:{Authorization:'Bearer '+token.access_token},signal:AbortSignal.timeout(20000)});
  if(!response.ok)throw Error('Google no permitió leer la planilla. Comparte el documento como lector con la cuenta de servicio y verifica los nombres de las hojas.');
  const data=await response.json();return data.sheets.map(s=>({name:s.properties.title,rows:s.data.flatMap(g=>(g.rowData||[]).map((r,i)=>({index:(g.startRow||0)+i+1,cells:Object.fromEntries((r.values||[]).map((c,j)=>{const col=(g.startColumn||0)+j+1;return [col,{value:c.effectiveValue?.numberValue??c.formattedValue??c.effectiveValue?.stringValue??'',formattedValue:c.formattedValue||'',numberFormat:c.effectiveFormat?.numberFormat||null,color:rgbColor(c.effectiveFormat?.backgroundColor),ref:String.fromCharCode(64+col)+((g.startRow||0)+i+1),note:c.note||''}];}))})))}));
@@ -200,6 +200,34 @@ function analyze(sheets,period,workers){
   summary.events=summary.events.filter(e=>!['replacementDays','overtimeHours','aseoExtraDays'].includes(e.credit));
   summary.events.push(...record.events);
  }
+ const advances=sheets.find(s=>norm(s.name)==='ANTICIPOS');
+ if(advances)readAdvances(advances,period,roster,summaries,issues);
  return {period,source:'Google Sheets / Excel',readAt:new Date().toISOString(),summaries:[...summaries.values()],issues,coverage:Object.fromEntries(Object.entries(sourceDates).map(([k,v])=>[k,v.size]))};
+}
+function readAdvances(sheet,period,roster,summaries,issues){
+ const {monthMatches,number}=require('./sheet-extras.cjs');
+ const month=sheet.rows.find(r=>r.index===1)?.cells[1]?.value;
+ if(!monthMatches(month,period))return;
+ const entries=new Map(),errors=[];
+ let total=null,sum=0;
+ for(const {index,cells} of sheet.rows){
+  if(index<2)continue;
+  const name=norm(cells[1]?.value),raw=cells[2]?.value;
+  if(raw==null||String(raw).trim()===''||['TRABAJADOR','NOMBRE'].includes(name))continue;
+  const amount=number(raw),ref={sheet:sheet.name,cell:'B'+index,row:index};
+  if(!Number.isSafeInteger(amount)||amount<0){errors.push({...ref,message:'Indica el anticipo en pesos enteros.'});continue;}
+  if(name==='TOTAL'){if(total)errors.push({...ref,message:'Hay dos totales de anticipos.'});total={...ref,amount};continue;}
+  const matches=roster.filter(w=>w.aliases.includes(name));
+  if(matches.length!==1){errors.push({...ref,message:'Revisa el nombre del trabajador en Anticipos.'});continue;}
+  const id=matches[0].id;
+  if(entries.has(id)){errors.push({...ref,message:'Consolida el anticipo del trabajador en una sola fila.'});continue;}
+  entries.set(id,{...ref,amount});sum+=amount;
+ }
+ if(total&&total.amount!==sum)errors.push({...total,message:'El total de anticipos no coincide con la suma de los montos.'});
+ if(errors.length){issues.push(...errors.map(e=>({...e,message:e.message+' No se importaron anticipos.'})));return;}
+ for(const [id,event] of entries){
+  const s=summaries.get(id);s.advance=event.amount;
+  s.events.push({...event,kind:'advance',text:'Anticipo del mes'});
+ }
 }
 module.exports={analyze,fromXlsx,fromGoogle,colorKind,excelDate,SOURCE_ID};
